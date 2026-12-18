@@ -1,0 +1,242 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TradeSide {
+  BUY
+  SELL
+}
+
+enum OrderType {
+  MARKET
+  LIMIT
+  STOP
+}
+
+enum AgentType {
+  TECHNICAL_ANALYST
+  NEWS_ANALYST
+  FUNDAMENTALS_ANALYST
+  RISK_ANALYST
+  MACRO_ANALYST
+  SENTIMENT_ANALYST
+  QUANT_ANALYST
+  CRYPTO_SPECIALIST
+  BULL_RESEARCHER
+  BEAR_RESEARCHER
+  TRADER_AGENT
+  AGGRESSIVE_RISK
+  NEUTRAL_RISK
+  CONSERVATIVE_RISK
+  PORTFOLIO_MANAGER
+  TEAM_LEAD
+}
+
+enum AgentStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum OrderStatus {
+  PENDING
+  FILLED
+  PARTIALLY_FILLED
+  CANCELED
+  REJECTED
+  EXPIRED
+}
+
+enum Recommendation {
+  BUY
+  HOLD
+  AVOID
+}
+
+enum PredictionHorizon {
+  SHORT_1_3D
+  SWING_5_20D
+  LONG_1_3M
+}
+
+enum CryptoTraderAction {
+  BUY
+  SELL
+  HOLD
+}
+
+model DemoAccount {
+  id        String      @id @default(cuid())
+  ownerKey  String      @unique @default("demo")
+  cash      Float       @default(100000)
+  realizedPnl Float     @default(0)
+  positions Position[]
+  trades    Trade[]
+  orders    Order[]
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+}
+
+model Position {
+  id          String      @id @default(cuid())
+  accountId   String
+  account     DemoAccount @relation(fields: [accountId], references: [id])
+  ticker      String
+  quantity    Float
+  averageCost Float
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@unique([accountId, ticker])
+}
+
+model Trade {
+  id        String      @id @default(cuid())
+  accountId String
+  account   DemoAccount @relation(fields: [accountId], references: [id])
+  orderId   String?
+  order     Order?      @relation(fields: [orderId], references: [id])
+  ticker    String
+  side      TradeSide
+  quantity  Float
+  price     Float
+  orderType OrderType   @default(MARKET)
+  requestedPrice Float?
+  createdAt DateTime    @default(now())
+
+  @@index([orderId])
+}
+
+model Order {
+  id        String      @id @default(cuid())
+  accountId String
+  account   DemoAccount @relation(fields: [accountId], references: [id])
+  ticker    String
+  side      TradeSide
+  quantity  Float
+  filledQuantity Float   @default(0)
+  status    OrderStatus @default(PENDING)
+  orderType OrderType   @default(MARKET)
+  limitPrice Float?
+  stopPrice  Float?
+  averageFillPrice Float?
+  lastCheckedPrice Float?
+  rejectionReason String?
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  filledAt  DateTime?
+  canceledAt DateTime?
+  expiresAt DateTime?
+  trades    Trade[]
+
+  @@index([accountId, status, createdAt])
+  @@index([ticker, status])
+}
+
+model WatchlistItem {
+  id        String   @id @default(cuid())
+  ownerKey  String   @default("demo")
+  ticker    String
+  createdAt DateTime @default(now())
+
+  @@unique([ownerKey, ticker])
+}
+
+model CryptoTraderSettings {
+  id                  String   @id @default(cuid())
+  ownerKey            String   @unique @default("demo")
+  enabled             Boolean  @default(false)
+  selectedCoins       String[] @default(["BTC"])
+  maxTradesPerDay     Int      @default(4)
+  stopLossPercent     Float    @default(4)
+  maxPortfolioPercent Float    @default(20)
+  strategyMode        String   @default("BALANCED")
+  aggressiveStartedAt DateTime?
+  aggressiveExpiresAt DateTime?
+  lastCheckedAt       DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model CryptoTraderLog {
+  id          String             @id @default(cuid())
+  ownerKey    String             @default("demo")
+  swedenDay   String
+  ticker      String
+  coinId      String
+  action      CryptoTraderAction
+  score       Float
+  reason      String
+  reasons     Json
+  price       Float?
+  quantity    Float?
+  notional    Float?
+  tradeId     String?
+  createdAt   DateTime           @default(now())
+
+  @@index([ownerKey, swedenDay])
+  @@index([ownerKey, createdAt])
+  @@index([ownerKey, ticker, createdAt])
+}
+
+model AnalysisRun {
+  id              String         @id @default(cuid())
+  ownerKey        String         @default("demo")
+  ticker          String
+  idempotencyKey  String?
+  status          AgentStatus    @default(PENDING)
+  errorReason     String?
+  finalSummary    String?
+  finalRec        Recommendation?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  recommendations AgentResult[]
+  mlPredictions   MlPrediction[]
+
+  @@index([ownerKey, createdAt])
+  @@index([ownerKey, ticker, createdAt])
+  @@index([ticker, createdAt])
+  @@index([idempotencyKey])
+}
+
+model MlPrediction {
+  id                   String            @id @default(cuid())
+  analysisRunId         String
+  analysisRun           AnalysisRun       @relation(fields: [analysisRunId], references: [id])
+  horizon              PredictionHorizon
+  modelVersion          String
+  recommendation        Recommendation
+  probabilities         Json
+  calibratedConfidence  Float
+  expectedReturnBucket  String
+  topFeatures           Json
+  shadowMode            Boolean           @default(true)
+  errorReason           String?
+  createdAt             DateTime          @default(now())
+
+  @@index([analysisRunId])
+  @@index([horizon, createdAt])
+}
+
+model AgentResult {
+  id             String         @id @default(cuid())
+  analysisRunId  String
+  analysisRun    AnalysisRun    @relation(fields: [analysisRunId], references: [id])
+  agentType      AgentType
+  status         AgentStatus    @default(PENDING)
+  errorReason    String?
+  summary        String?
+  confidence     Float?
+  recommendation Recommendation?
+  reasons        Json?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([analysisRunId, agentType])
+}
